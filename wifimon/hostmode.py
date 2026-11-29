@@ -324,13 +324,13 @@ class HotspotMonitor:
             if self.on:
                 down, up = self.rates.get("hotspot") or (0, 0)
                 rows.append({
-                    "id": "hotspot", "label": "hotspot", "value": f"{down:.0f}",
-                    "details": [{"text": "Mbps"},
+                    "id": "hotspot", "label": "hotspot",
+                    "details": [{"text": f"{down:.0f} Mbps"},
                                 {"text": f"{count} device{'' if count == 1 else 's'}"}],
                     "spark": round(down + up, 2)})
             elif self.on is not None:
-                rows.append({"id": "hotspot", "label": "hotspot", "value": "off",
-                             "hot": True})
+                rows.append({"id": "hotspot", "label": "hotspot",
+                             "details": [{"text": "off", "hot": True}]})
 
             seen = set()
             for device in self._devices():
