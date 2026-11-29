@@ -5,7 +5,7 @@ import threading
 import time
 from datetime import datetime
 
-from . import logs, ui, winsys
+from . import keys, logs, ui, winsys
 from .decision import HOTSPOT, MAIN, Decider, Limits, Timings, poll_interval
 from .model import WifiError, best_by_role, role_of
 from .server import Sender
@@ -311,7 +311,8 @@ def run(config, log_dir, auto=False, dry_run=False, server=None, headless=False)
     if server:
         send_s = config["intervals"]["send_s"]
         factor = config["intervals"]["battery_factor"]
-        sender = Sender(server, lambda: send_s * (factor if winsys.on_battery() else 1))
+        sender = Sender(server, lambda: send_s * (factor if winsys.on_battery() else 1),
+                        keys.read(log_dir.parent))
         sender.start()
     monitor = NotebookMonitor(config, source, log_dir, auto, dry_run, sender)
     try:

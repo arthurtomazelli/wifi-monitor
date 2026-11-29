@@ -1,5 +1,6 @@
 """Servidor das leituras (PC do hotspot) e envio (notebook)."""
 
+import hmac
 import html
 import ipaddress
 import json
@@ -7,12 +8,17 @@ import re
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 MAX_BODY = 4096
 MAX_DEVICES = 50
 EXPIRE_S = 600
+KEY_HEADER = "X-Chave"
+MAX_PHONES = 20
+PHONE_EXPIRE_S = 24 * 3600
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
@@ -52,13 +58,54 @@ def validate_reading(data):
 
 
 class ReadingStore:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, path=None, wall=time.time):
         self.clock = clock
+        self.wall = wall
+        self.path = Path(path) if path else None
         self._items = {}
+        self._phones = self._load()
         self._lock = threading.Lock()
+
+    def _load(self):
+        """Baterias salvas: o celular só envia quando o nível muda."""
+        if not self.path:
+            return {}
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            return {name: {"battery": float(item["battery"]), "plugged": item["plugged"],
+                           "at": float(item["at"])} for name, item in data.items()}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return {}
+
+    def _add_phone(self, reading):
+        self._phones[reading["name"].lower()] = {
+            "battery": reading["battery"], "plugged": reading.get("plugged"),
+            "at": self.wall()}
+        while len(self._phones) > MAX_PHONES:
+            del self._phones[min(self._phones, key=lambda k: self._phones[k]["at"])]
+        if self.path:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps(self._phones), encoding="utf-8")
+            except OSError:
+                pass  # continua valendo até reiniciar
+
+    def battery(self, name):
+        """Última bateria enviada por um aparelho sem sinal, com a idade."""
+        with self._lock:
+            item = self._phones.get(name.lower())
+            if not item:
+                return None
+            age = max(0, self.wall() - item["at"])
+            return dict(item, age=age) if age <= PHONE_EXPIRE_S else None
 
     def add(self, reading, address):
         with self._lock:
+            # Só bateria (celular): vale até o próximo envio, não por minutos.
+            if reading.get("battery") is not None and reading.get("dbm") is None \
+                    and reading.get("ssid") is None:
+                self._add_phone(reading)
+                return
             self._items[reading["name"]] = dict(reading, address=address,
                                                 received=self.clock())
             while len(self._items) > MAX_DEVICES:
@@ -90,6 +137,13 @@ def host_allowed(header):
     return host in ("localhost", socket.gethostname().lower()) or is_local(host)
 
 
+def is_loopback(address):
+    try:
+        return ipaddress.ip_address(address.split("%")[0]).is_loopback
+    except ValueError:
+        return False
+
+
 def render_page(lines):
     body = html.escape("\n".join(lines))
     return ("<!doctype html><html lang='pt-BR'><meta charset='utf-8'>"
@@ -116,7 +170,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if not host_allowed(self.headers.get("Host")):
+        # Ver o painel e as leituras é só neste PC; a rede apenas envia.
+        if not is_loopback(self.client_address[0]) \
+                or not host_allowed(self.headers.get("Host")):
             return self._reply(403)
         if self.path == "/":
             page = render_page(self.server.summary())
@@ -132,6 +188,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/leituras":
             return self._reply(404)
+        sent = self.headers.get(KEY_HEADER, "").strip().encode("utf-8", "replace")
+        if not self.server.key or not hmac.compare_digest(sent, self.server.key.encode()):
+            return self._reply(401)
         # Exigir JSON impede que uma página web qualquer poste aqui sem preflight.
         if self.headers.get_content_type() != "application/json":
             return self._reply(415)
@@ -153,11 +212,12 @@ class ReadingServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # no Windows, reuso permitiria "roubar" a porta
 
-    def __init__(self, port, store, summary, host="0.0.0.0", rows=list):
+    def __init__(self, port, store, summary, host="0.0.0.0", rows=list, key=""):
         super().__init__((host, port), Handler)
         self.store = store
         self.summary = summary
         self.rows = rows
+        self.key = key  # sem código, nenhum envio é aceito
 
     def verify_request(self, request, client_address):
         return is_local(client_address[0])
@@ -177,8 +237,9 @@ class ReadingServer(ThreadingHTTPServer):
 class Sender:
     """Envia a leitura mais recente de tempos em tempos, sem atrasar o painel."""
 
-    def __init__(self, address, interval):
+    def __init__(self, address, interval, key=""):
         self.url = f"http://{address}/leituras"
+        self.key = key
         self.interval = interval  # função: segundos até o próximo envio
         self.status = "aguardando primeira leitura"
         self._latest = None
@@ -194,10 +255,15 @@ class Sender:
     def send(self, reading):
         request = urllib.request.Request(
             self.url, data=json.dumps(reading).encode(),
-            headers={"Content-Type": "application/json"}, method="POST")
+            headers={"Content-Type": "application/json", KEY_HEADER: self.key},
+            method="POST")
         try:
             with self._opener.open(request, timeout=3):
                 pass
+        except urllib.error.HTTPError as error:
+            self.status = ("código recusado: confira o código do PC do hotspot"
+                           if error.code == 401 else f"recusado ({error.code})")
+            return False
         except Exception as error:  # servidor fora do ar não afeta o resto
             self.status = f"servidor indisponível ({type(error).__name__})"
             return False

@@ -10,7 +10,7 @@ from datetime import datetime
 
 import psutil
 
-from . import logs, ui, winsys
+from . import keys, logs, ui, winsys
 from .server import ReadingServer, ReadingStore
 from .tether import TetherError, TetherSession
 from .vendors import Vendors
@@ -146,6 +146,7 @@ class HotspotMonitor:
         self.warnings = []
         self.speed_status = "pressione T para testar (gasta dados)"
         self.server_status = "desligado na configuração"
+        self.key = ""
         self.on_battery = False
         self.snapshot = ["iniciando..."]
         self._testing = False
@@ -294,26 +295,25 @@ class HotspotMonitor:
         return sorted(devices, key=lambda d: (d[0].lower(), d[1] or ""))
 
     def _device_row(self, name, mac, client, reading):
+        """Presença e bateria; o sinal em dBm fica só no painel completo."""
         row = {"id": "device:" + (name.lower() or mac),
                "label": name[:14].lower() or "dev " + mac[-5:]}
-        if reading and reading["age"] <= STALE_S:
-            dbm = reading["dbm"]
-            details = [{"text": "dBm"}, {"text": self._network_name(reading)}]
-            battery = reading.get("battery")
-            if battery is not None:
-                low = battery <= LOW_BATTERY and not reading.get("plugged")
-                details.append({"text": f"{battery:.0f}% bat", "hot": low})
-            if dbm is not None:
-                row.update(value=f"{dbm:.0f}",
-                           hot=dbm <= self.config["limits"]["weak_dbm"],
-                           spark=min(1, max(0, (dbm + 90) / 60)), sparkMax=1)
-            row["details"] = details
-        elif client:
-            # A tabela ARP pode guardar quem já saiu.
-            row["details"] = [{"text": "seen" if self.clients_from_arp else "connected"}]
-        else:
+        fresh = reading is not None and reading["age"] <= STALE_S
+        if not client and not fresh:
             row["details"] = [{"text": f"no signal for {duration(reading['age'])}",
                                "hot": True}]
+            return row
+        # A tabela ARP pode guardar quem já saiu.
+        details = [{"text": "seen" if self.clients_from_arp else "connected"}]             if client else []
+        battery = reading if fresh and reading.get("battery") is not None             else self.store.battery(name) if name else None
+        if battery:
+            text = f"{battery['battery']:.0f}%"
+            # Só o celular fica tempo sem enviar; mostra de quando é o número.
+            if battery is not reading and battery["age"] >= 3600:
+                text += f" ({duration(battery['age'])})"
+            low = battery["battery"] <= LOW_BATTERY and not battery.get("plugged")
+            details.append({"text": text, "hot": low})
+        row["details"] = details or [{"text": self._network_name(reading)}]
         return row
 
     def overlay_rows(self):
@@ -436,6 +436,8 @@ class HotspotMonitor:
                 f"há {duration(reading['age'])}",
                 None if dbm is None else ui.color_for(dbm)))
         out.append((f"Página web: {self.server_status}", ui.DIM))
+        if self.key:
+            out.append((f"Código para o celular e os notebooks: {self.key}", ui.DIM))
         return out
 
 
@@ -473,16 +475,19 @@ class Session:
         self.config = config
         self.stop_event = threading.Event()
         self.tether = TetherSession()
-        self.monitor = HotspotMonitor(config, log_dir, self.tether, ReadingStore(),
+        store = ReadingStore(path=log_dir / "baterias.json")
+        self.monitor = HotspotMonitor(config, log_dir, self.tether, store,
                                       Vendors(log_dir / "oui.csv"))
         self.server = None
         if serve and config["server"]["enabled"]:
             port = config["server"]["port"]
+            self.monitor.key = keys.load_or_create(log_dir.parent)
             try:
                 self.server = ReadingServer(port, self.monitor.store,
                                             lambda: self.monitor.snapshot,
-                                            rows=self.monitor.overlay_rows).start()
-                self.monitor.server_status = f"http://{HOTSPOT_IP}:{port}/ (rede local)"
+                                            rows=self.monitor.overlay_rows,
+                                            key=self.monitor.key).start()
+                self.monitor.server_status = f"http://127.0.0.1:{port}/ (só neste PC)"
             except OSError as error:
                 self.monitor.server_status = f"não abriu a porta {port}: {error}"
         intervals = config["intervals"]

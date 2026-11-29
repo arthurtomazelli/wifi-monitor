@@ -106,9 +106,15 @@ Salva em `logs/perf.txt`. Meça com o notebook conectado e, se quiser, na bateri
 
 ## Página no PC do hotspot
 
-`http://192.168.1.100:8765/` ou `http://192.168.137.1:8765/`. Só aceita endereços da
-rede local e não tem senha: quem está na rede vê o resumo e pode enviar leituras.
-O instalador oferece criar a regra de firewall.
+`http://127.0.0.1:8765/`, **só neste PC**. Os outros aparelhos não conseguem ver nada.
+
+Eles só podem **enviar** leituras, e precisam do código mostrado no fim do painel
+(salvo em `chave.txt`; apague o arquivo para gerar outro). No notebook, digite o
+código no instalador. Não há criptografia: use apenas em rede de confiança.
+
+**Bateria do celular:** um atalho que faça `POST http://IP-DO-PC:8765/leituras` com o
+cabeçalho `X-Chave` e o corpo JSON `{"name": "iPhone", "battery": 65}`. O `name` deve
+ser igual ao nome com que o aparelho aparece no hotspot. O valor vale por 24 h.
 
 ## Limitações
 

@@ -1,7 +1,10 @@
 import json
+import tempfile
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
+from unittest import mock
 
 from wifimon import server
 
@@ -13,7 +16,7 @@ class ServerTests(unittest.TestCase):
     def setUp(self):
         self.store = server.ReadingStore()
         self.server = server.ReadingServer(
-            0, self.store, lambda: ["resumo <b>"], host="127.0.0.1")
+            0, self.store, lambda: ["resumo <b>"], host="127.0.0.1", key="segredo123")
         self.server.start()
         self.addCleanup(self.server.stop)
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -30,6 +33,7 @@ class ServerTests(unittest.TestCase):
             return error.code, ""
 
     def post(self, data, **options):
+        options.setdefault("X-Chave", "segredo123")
         return self.request("/leituras", json.dumps(data).encode(), **options)[0]
 
     def test_post_and_read_back(self):
@@ -48,7 +52,8 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.post(dict(GOOD, dbm="forte")), 400)
         self.assertEqual(self.post(dict(GOOD, name="")), 400)
         self.assertEqual(self.post([1]), 400)
-        self.assertEqual(self.request("/leituras", b"{", "application/json")[0], 400)
+        self.assertEqual(self.request("/leituras", b"{", "application/json",
+                                      **{"X-Chave": "segredo123"})[0], 400)
         self.assertEqual(self.post(GOOD, content_type="text/plain"), 415)
         self.assertEqual(self.post(dict(GOOD, time="x" * 5000)), 413)
         self.assertEqual(self.request("/outra")[0], 404)
@@ -56,9 +61,39 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.store.list(), [])
 
     def test_sender_delivers(self):
-        sender = server.Sender(self.base.removeprefix("http://"), lambda: 5)
+        sender = server.Sender(self.base.removeprefix("http://"), lambda: 5, "segredo123")
         self.assertTrue(sender.send(GOOD))
         self.assertEqual(self.store.list()[0]["name"], "note-sala")
+
+    def test_post_needs_the_key(self):
+        for key in ("", "errado", "segredo12"):
+            self.assertEqual(self.post(GOOD, **{"X-Chave": key}), 401)
+        self.server.key = ""
+        self.assertEqual(self.post(GOOD, **{"X-Chave": ""}), 401)
+        self.assertEqual(self.store.list(), [])
+        sender = server.Sender(self.base.removeprefix("http://"), lambda: 5, "errado")
+        self.assertFalse(sender.send(GOOD))
+        self.assertIn("código recusado", sender.status)
+
+    def test_other_machines_cannot_read(self):
+        with mock.patch.object(server, "is_loopback", return_value=False):
+            for path in ("/", "/leituras", "/estado"):
+                self.assertEqual(self.request(path)[0], 403, path)
+            self.assertEqual(self.post(GOOD), 204)
+
+    def test_phone_battery_is_kept_across_restarts(self):
+        now = [1000]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "baterias.json"
+            store = server.ReadingStore(path=path, wall=lambda: now[0])
+            store.add(server.validate_reading({"name": "iPhone", "battery": 65}), "x")
+            self.assertEqual(store.list(), [])
+            now[0] += 7200
+            again = server.ReadingStore(path=path, wall=lambda: now[0])
+            self.assertEqual((again.battery("iphone")["battery"],
+                              again.battery("IPHONE")["age"]), (65, 7200))
+            now[0] += server.PHONE_EXPIRE_S
+            self.assertIsNone(again.battery("iphone"))
 
     def test_sender_survives_server_down(self):
         sender = server.Sender("127.0.0.1:1", lambda: 5)

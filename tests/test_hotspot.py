@@ -159,9 +159,11 @@ class MonitorTests(unittest.TestCase):
         self.monitor.refresh_hotspot(0)
         hotspot, device = self.monitor.overlay_rows()
         self.assertEqual(hotspot["details"][1]["text"], "1 device")
-        self.assertEqual((device["id"], device["label"], device["value"]),
-                         ("device:desktop-x", "desktop-x", "-56"))
-        self.assertEqual(device["details"][-1], {"text": "15% bat", "hot": True})
+        self.assertEqual((device["id"], device["label"]),
+                         ("device:desktop-x", "desktop-x"))
+        self.assertNotIn("value", device)
+        self.assertEqual(device["details"], [{"text": "connected"},
+                                             {"text": "15%", "hot": True}])
         json.dumps([hotspot, device])
 
     def test_client_without_reading_is_listed(self):
@@ -176,6 +178,14 @@ class MonitorTests(unittest.TestCase):
         self.monitor.refresh_hotspot(0)
         labels = [row["label"] for row in self.monitor.overlay_rows()]
         self.assertEqual(labels, ["hotspot", "desktop-x", "other"])
+
+    def test_phone_battery_shows_on_its_client(self):
+        self.monitor.store.add(server.validate_reading(
+            {"name": "desktop-x", "battery": 15}), "x")
+        self.monitor.refresh_hotspot(0)
+        device = self.monitor.overlay_rows()[1]
+        self.assertEqual(device["details"], [{"text": "connected"},
+                                             {"text": "15%", "hot": True}])
 
     def test_bad_battery_is_rejected(self):
         for extra in ({"battery": 101}, {"plugged": "sim"}):

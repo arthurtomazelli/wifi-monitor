@@ -5,6 +5,7 @@ param(
     [ValidateSet('notebook', 'hotspot')][string]$Mode = 'notebook',
     [ValidateSet('monitor', 'dryrun', 'auto')][string]$Behavior = 'dryrun',
     [string]$Server = '',
+    [string]$Key = '',                     # código do PC do hotspot
     [string]$Destination = (Join-Path $env:LOCALAPPDATA 'Programs\MonitorWiFi'),
     [switch]$DesktopShortcut,
     [switch]$Startup,
@@ -100,6 +101,9 @@ function Install-App {
     if ([IO.Path]::GetFullPath($Destination).TrimEnd('\') -eq $Source.TrimEnd('\')) {
         throw 'A pasta de instalação não pode ser a própria pasta do instalador.'
     }
+    if ($Key -and $Key -notmatch '^[A-Za-z0-9]{6,64}$') {
+        throw 'Código inválido. Copie o que aparece no painel do PC do hotspot.'
+    }
     $notes = @()
 
     & $script:Report 'Procurando o Python...'
@@ -126,6 +130,8 @@ function Install-App {
     } elseif (Test-Path "$Source\config.json") {
         Copy-Item "$Source\config.json" $Destination
     }
+
+    if ($Key) { Set-Content "$Destination\chave.txt" $Key -Encoding ASCII }
 
     & $script:Report 'Preparando o ambiente do Python...'
     $venvPython = "$Destination\venv\Scripts\python.exe"
@@ -257,8 +263,9 @@ try {
     $monitorOnly = Add-Control $options RadioButton 'Só mostrar o sinal' 14 46 410
     $auto = Add-Control $options RadioButton 'Trocar de rede automaticamente' 14 70 410
     $dryrun.Checked = $true
-    $null = Add-Control $options Label 'Enviar leituras ao PC do hotspot (opcional, IP:porta):' 14 98 410 18
+    $null = Add-Control $options Label 'Enviar leituras (opcional): IP:porta          e o código do PC do hotspot' 14 98 410 18
     $serverBox = Add-Control $options TextBox '' 14 118 200
+    $keyBox = Add-Control $options TextBox '' 226 118 198
 
     $firewallBox = Add-Control $form CheckBox 'Hotspot: liberar a página na rede local (pede permissão de administrador)' 24 296 440
     $firewallBox.Checked = $true
@@ -291,6 +298,7 @@ try {
         $script:Mode = if ($hotspot.Checked) { 'hotspot' } else { 'notebook' }
         $script:Behavior = if ($auto.Checked) { 'auto' } elseif ($monitorOnly.Checked) { 'monitor' } else { 'dryrun' }
         $script:Server = $serverBox.Text.Trim()
+        $script:Key = $keyBox.Text.Trim()
         $script:DesktopShortcut = $desktopBox.Checked
         $script:Startup = $startupBox.Checked
         $script:Hidden = $hiddenBox.Checked
@@ -350,6 +358,7 @@ try {
         $startupBox.Checked = [bool]$Startup
         $hiddenBox.Checked = [bool]$Hidden
         $serverBox.Text = $Server
+        $keyBox.Text = $Key
         $install.PerformClick()
         Write-Host "ESTADO: $($statusLabel.Text)"
         $form.Close()
