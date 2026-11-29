@@ -1,0 +1,15 @@
+{
+  "device_name": "",
+  "main": { "ssid": "wifi", "profile": "wifi", "bssids": [] },
+  "hotspot": { "ssid": "wifi", "profile": "wifi", "bssids": [] },
+  "ap_names": {},
+  "limits": { "weak_dbm": -75, "very_weak_dbm": -80, "return_dbm": -65 },
+  "timings": {
+    "weak_s": 8,
+    "very_weak_s": 3,
+    "return_s": 30,
+    "cooldown_s": 20,
+    "rescan_s": 2
+  },
+  "server": { "enabled": true, "port": 8765 }
+}

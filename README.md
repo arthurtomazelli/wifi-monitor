@@ -1,0 +1,114 @@
+# Monitor Wi-Fi
+
+Windows 10/11, Python 3.9+ e `psutil`. Um programa com dois modos: **notebook** e **hotspot**.
+
+## Instalar
+
+Copie a pasta para o computador e dê **dois cliques em `Instalar.cmd`**. A janela
+pergunta se é um notebook ou o PC do hotspot e cria os atalhos. Se faltar o Python,
+ela oferece instalar. É preciso internet (para o Python e o psutil).
+Se o Windows mostrar um aviso por o arquivo ter sido baixado, use "Mais informações >
+Executar assim mesmo".
+
+Para remover: menu Iniciar > Monitor Wi-Fi > Desinstalar, ou "Aplicativos instalados".
+Para atualizar: rode o `Instalar.cmd` novo (o `config.json` instalado é mantido).
+O programa fica em `%LOCALAPPDATA%\Programs\MonitorWiFi`.
+
+## Baixar em outro PC e atualizar
+
+O repositório é privado, então é preciso entrar na sua conta do GitHub.
+
+1. Instale o Git: `winget install -e --id Git.Git` (feche e reabra o PowerShell).
+2. `git clone https://github.com/arthurtomazelli/monitor-wifi.git` (o navegador abre
+   para o login na primeira vez).
+3. Dois cliques em `Instalar.cmd`.
+
+Para atualizar, dois cliques em `Atualizar.cmd`: ele baixa a versão nova e abre o
+instalador. Marque de novo as opções do computador. O `config.json` instalado é mantido.
+
+Sem Git: no GitHub, "Code > Download ZIP", extraia e abra o `Instalar.cmd`.
+
+## Rodar à mão
+
+```powershell
+pip install -r requirements.txt
+python app.py --modo notebook                      # só mostra
+python app.py --modo notebook --dry-run            # mostra o que faria (comece aqui)
+python app.py --modo notebook --auto               # troca de verdade
+python app.py --modo notebook --dry-run --servidor 192.168.1.100:8765
+python app.py --modo hotspot                       # no PC do hotspot (T testa, Q sai)
+python app.py --atualizar-fabricantes              # baixa a lista de fabricantes (IEEE)
+python -m unittest discover -s tests -t .
+```
+
+## Perfis de Wi-Fi no Windows
+
+O programa só conecta usando perfis que o Windows já tem.
+
+1. No PC do hotspot: Configurações > Rede e Internet > Hotspot móvel, com o mesmo nome
+   e senha da rede principal.
+2. No notebook, conecte na rede uma vez pela barra de tarefas.
+3. Confira o nome do perfil com `netsh wlan show profiles`.
+
+## config.json
+
+| Chave | Padrão | Significado |
+|---|---|---|
+| `device_name` | nome do PC | nome enviado ao servidor |
+| `main` / `hotspot` | `Casa` | `ssid`, `profile` e `bssids` de cada rede |
+| `ap_names` | `{}` | apelidos, ex.: `{"aa:bb:cc:00:00:01": "UniFi 2.4"}` |
+| `limits.weak_dbm` / `very_weak_dbm` / `return_dbm` | -75 / -80 / -65 | limites em dBm |
+| `timings.weak_s` / `very_weak_s` / `return_s` / `cooldown_s` | 8 / 3 / 30 / 20 | tempos da troca |
+| `timings.rescan_s` | 2 | intervalo entre consultas à lista de redes |
+| `intervals.good_s` / `medium_s` / `weak_s` | 5 / 2 / 1 | leitura adaptativa |
+| `intervals.battery_factor` | 2 | multiplica os intervalos na bateria |
+| `intervals.scan_min_s` | 30 | mínimo entre buscas ativas (`WlanScan`) |
+| `intervals.send_s` / `ping_s` / `hotspot_s` / `speed_s` | 5 / 5 / 5 / 2 | outros intervalos |
+| `server.enabled` / `port` | `true` / 8765 | página e recebimento no PC do hotspot |
+| `internet_host` | `1.1.1.1` | destino do ping |
+| `speedtest.every_hours` | 0 (nunca) | teste periódico; gasta dados |
+
+**Mesmo SSID nas duas redes:** `hotspot.bssids` é obrigatório. É assim que o notebook
+sabe qual é o hotspot. O painel do modo hotspot mostra o "BSSID provável"; confirme
+conectando o notebook ao hotspot e comparando com o BSSID na tela dele.
+
+## Como a troca decide
+
+- Na principal com sinal fraco pelo tempo configurado: vai ao hotspot, se ele estiver
+  visível e melhor.
+- No hotspot: só volta quando a principal está melhor que `return_dbm` por `return_s`
+  **e** melhor que o hotspot, mesmo que o hotspot esteja fraco.
+- A conexão indica o BSSID. Se o driver não respeitar duas vezes, com SSIDs iguais a
+  troca é suspensa (o perfil não escolhe o AP); com SSIDs diferentes, usa o perfil.
+- Em bateria os intervalos dobram, então a troca pode demorar 1 a 2 s a mais.
+
+Trocas ficam em `logs/notebook.log`; quedas do hotspot e da internet em
+`logs/hotspot.log` (com rotação).
+
+## --perf
+
+```powershell
+python app.py --modo notebook --perf                       # 3 fases de 60 s
+python app.py --modo notebook --perf --perf-segundos 180
+python app.py --modo hotspot --perf
+```
+
+Compara o programa (WlanAPI adaptativa), a WlanAPI a cada 1 s e o netsh a cada 1 s.
+Salva em `logs/perf.txt`. Meça com o notebook conectado e, se quiser, na bateria.
+
+## Página no PC do hotspot
+
+`http://192.168.1.100:8765/` ou `http://192.168.137.1:8765/`. Só aceita endereços da
+rede local e não tem senha: quem está na rede vê o resumo e pode enviar leituras.
+O instalador oferece criar a regra de firewall.
+
+## Limitações
+
+- Os eventos de sinal dependem do driver; a leitura adaptativa funciona sem eles.
+- A lista de redes é o cache do Windows. Busca ativa só com sinal fraco.
+- O Windows não informa o canal do hotspot; ele aparece quando um notebook conectado
+  ao hotspot envia leituras.
+- Clientes do hotspot vêm da API de tethering. Se ela falhar, usa a tabela ARP, que pode
+  listar quem já saiu. "Visto há" conta desde que o programa foi aberto.
+- Windows 11: ligue a permissão de localização, ou a WlanAPI e o netsh negam acesso.
+- Usar o rádio do PC para o hotspot tem limites; um access point no cabo é mais estável.
