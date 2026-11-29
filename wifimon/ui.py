@@ -7,6 +7,12 @@ from collections import deque
 
 GREEN, YELLOW, RED, BOLD, DIM = "32", "33", "31", "1", "2"
 MIN_REDRAW_S = 0.5
+QUICK_EDIT, EXTENDED_FLAGS = 0x0040, 0x0080
+
+
+def without_quick_edit(mode):
+    """Modo de entrada sem Edição Rápida: um clique na janela congelaria tudo."""
+    return (mode | EXTENDED_FLAGS) & ~QUICK_EDIT
 
 
 def color_for(dbm):
@@ -118,7 +124,10 @@ class Screen:
 
 
 def setup_console():
-    """Liga cores ANSI e UTF-8. Devolve uma função que restaura o console."""
+    """Liga cores ANSI e UTF-8 e desliga a Edição Rápida.
+
+    Devolve uma função que restaura o console.
+    """
     try:
         sys.stdout.reconfigure(errors="replace")
     except AttributeError:
@@ -132,6 +141,12 @@ def setup_console():
     has_mode = kernel.GetConsoleMode(handle, ctypes.byref(mode))
     if has_mode:
         kernel.SetConsoleMode(handle, mode.value | 0x0004)
+    # Com uma seleção aberta o Windows bloqueia a escrita e o monitor para.
+    input_handle = kernel.GetStdHandle(-10)
+    input_mode = ctypes.c_uint32()
+    has_input = kernel.GetConsoleMode(input_handle, ctypes.byref(input_mode))
+    if has_input:
+        kernel.SetConsoleMode(input_handle, without_quick_edit(input_mode.value))
     # Em UTF-8 o netsh não perde caracteres de SSIDs com acento.
     code_page = kernel.GetConsoleOutputCP()
     kernel.SetConsoleOutputCP(65001)
@@ -140,4 +155,6 @@ def setup_console():
         kernel.SetConsoleOutputCP(code_page)
         if has_mode:
             kernel.SetConsoleMode(handle, mode.value)
+        if has_input:
+            kernel.SetConsoleMode(input_handle, input_mode.value | EXTENDED_FLAGS)
     return restore

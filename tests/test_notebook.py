@@ -249,5 +249,11 @@ class ConfigTests(unittest.TestCase):
                 self.load(text)
 
 
+class ConsoleTests(unittest.TestCase):
+    def test_quick_edit_is_turned_off_and_other_flags_kept(self):
+        mode = ui.without_quick_edit(0x0001 | 0x0002 | 0x0040)
+        self.assertEqual(mode, 0x0001 | 0x0002 | 0x0080)
+
+
 if __name__ == "__main__":
     unittest.main()
