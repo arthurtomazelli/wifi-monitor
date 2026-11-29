@@ -3,7 +3,7 @@
   "main": { "ssid": "wifi", "profile": "wifi", "bssids": [] },
   "hotspot": { "ssid": "wifi", "profile": "wifi", "bssids": [] },
   "ap_names": {},
-  "limits": { "weak_dbm": -75, "very_weak_dbm": -80, "return_dbm": -65 },
+  "limits": { "weak_dbm": -75, "very_weak_dbm": -80, "return_dbm": -65, "return_margin_db": 8 },
   "timings": {
     "weak_s": 8,
     "very_weak_s": 3,

@@ -58,6 +58,7 @@ O programa só conecta usando perfis que o Windows já tem.
 | `main` / `hotspot` | `Casa` | `ssid`, `profile` e `bssids` de cada rede |
 | `ap_names` | `{}` | apelidos, ex.: `{"aa:bb:cc:00:00:01": "UniFi 2.4"}` |
 | `limits.weak_dbm` / `very_weak_dbm` / `return_dbm` | -75 / -80 / -65 | limites em dBm |
+| `limits.return_margin_db` | 8 | quanto a principal precisa superar o hotspot para voltar |
 | `timings.weak_s` / `very_weak_s` / `return_s` / `cooldown_s` | 8 / 3 / 30 / 20 | tempos da troca |
 | `timings.rescan_s` | 2 | intervalo entre consultas à lista de redes |
 | `intervals.good_s` / `medium_s` / `weak_s` | 5 / 2 / 1 | leitura adaptativa |
@@ -77,7 +78,8 @@ conectando o notebook ao hotspot e comparando com o BSSID na tela dele.
 - Na principal com sinal fraco pelo tempo configurado: vai ao hotspot, se ele estiver
   visível e melhor.
 - No hotspot: só volta quando a principal está melhor que `return_dbm` por `return_s`
-  **e** melhor que o hotspot, mesmo que o hotspot esteja fraco.
+  **e** pelo menos `return_margin_db` acima do hotspot, mesmo que o hotspot esteja
+  fraco.
 - A conexão indica o BSSID. Se o driver não respeitar duas vezes, com SSIDs iguais a
   troca é suspensa (o perfil não escolhe o AP); com SSIDs diferentes, usa o perfil.
 - Em bateria os intervalos dobram, então a troca pode demorar 1 a 2 s a mais.

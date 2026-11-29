@@ -16,6 +16,7 @@ class Limits:
     weak_dbm: float = -75        # fraco: este valor ou pior
     very_weak_dbm: float = -80   # muito fraco: pior que este valor
     return_dbm: float = -65      # volta à principal: melhor que este valor
+    return_margin_db: float = 8  # e pelo menos isto acima do hotspot
 
 
 @dataclass
@@ -182,9 +183,11 @@ class Decider:
         if elapsed < timings.return_s:
             self._warning = ""
             return Result(status=self._return_status(now), warning=weak_note)
-        if target.dbm <= dbm:
-            self._warning = (f"{name} ({target.dbm:.0f} dBm) não está melhor que a "
-                             f"rede atual ({dbm:.0f} dBm); não troquei")
+        gain = target.dbm - dbm
+        if gain <= 0 or gain < limits.return_margin_db:
+            self._warning = (f"{name} ({target.dbm:.0f} dBm) não está melhor o "
+                             f"bastante que a rede atual ({dbm:.0f} dBm; margem de "
+                             f"{limits.return_margin_db:g} dB); não troquei")
             return Result(status=self._return_status(now), warning=self._warning)
         reason = (f"{name} melhor que {limits.return_dbm:g} dBm por {elapsed:.0f}s "
                   f"({target.dbm:.0f} dBm)")

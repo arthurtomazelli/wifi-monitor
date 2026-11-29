@@ -100,6 +100,8 @@ def _validate(config):
     if not limits["very_weak_dbm"] < limits["weak_dbm"] < limits["return_dbm"]:
         raise ConfigError("os limites devem seguir "
                           "very_weak_dbm < weak_dbm < return_dbm")
+    if limits["return_margin_db"] < 0:
+        raise ConfigError("limits.return_margin_db não pode ser negativo")
     if any(value < 0 for value in config["timings"].values()):
         raise ConfigError("tempos não podem ser negativos")
     for key, value in config["intervals"].items():

@@ -128,6 +128,19 @@ class ReturnTests(Base):
         self.assertIsNone(when)
         self.assertIn("não está melhor", result.warning)
 
+    def test_needs_the_margin_over_the_hotspot(self):
+        self.visible = {MAIN: Candidate(-61)}
+        when, result = self.feed(0, 60, HOTSPOT, -68)  # só 7 dB melhor
+        self.assertIsNone(when)
+        self.assertIn("margem de 8 dB", result.warning)
+        self.assertEqual(self.feed(61, 70, HOTSPOT, -69)[1].switch_to, MAIN)
+
+    def test_zero_margin_still_requires_a_better_main(self):
+        self.decider.limits.return_margin_db = 0
+        self.visible = {MAIN: Candidate(-60)}
+        self.assertIsNone(self.feed(0, 40, HOTSPOT, -60)[0])
+        self.assertEqual(self.feed(41, 45, HOTSPOT, -61)[1].switch_to, MAIN)
+
     def test_weak_hotspot_still_requires_good_main(self):
         self.visible = {MAIN: Candidate(-70)}
         when, result = self.feed(0, 90, HOTSPOT, -90)
