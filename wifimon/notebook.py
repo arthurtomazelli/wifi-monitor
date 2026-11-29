@@ -117,7 +117,8 @@ class NotebookMonitor:
         origin = self._describe(
             role_of(self.config, self.link.ssid, self.link.bssid), self.link.bssid)
         destination = self._describe(role, result.target.bssid)
-        details = f"de={origin} | para={destination} | motivo={result.reason}"
+        details = (f"de={origin} {self.link.dbm:.0f} dBm | para={destination} | "
+                   f"motivo={result.reason}")
         self.decider.switched(now)
         if self.dry_run:
             self._event(f"[dry-run] trocaria para {destination}", f"DRY-RUN | {details}")
