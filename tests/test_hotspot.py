@@ -172,14 +172,13 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(device["details"], [{"text": "connected"}])
         self.assertNotIn("value", device)
 
-    def test_reading_from_outside_the_hotspot_gets_its_own_row(self):
+    def test_only_devices_on_the_hotspot_get_a_row(self):
         self.monitor.store.add(server.validate_reading(
             {"name": "other", "ssid": "Casa", "dbm": -60}), "192.168.1.20")
         self.monitor.refresh_hotspot(0)
-        labels = [row["label"] for row in self.monitor.overlay_rows()]
-        self.assertEqual(labels, ["hotspot", "desktop-x", "other"])
-        self.assertEqual([row.get("child") for row in self.monitor.overlay_rows()],
-                         [None, True, False])
+        rows = self.monitor.overlay_rows()
+        self.assertEqual([row["label"] for row in rows], ["hotspot", "desktop-x"])
+        self.assertTrue(rows[1]["child"])
 
     def test_phone_battery_shows_on_its_client(self):
         self.monitor.store.add(server.validate_reading(

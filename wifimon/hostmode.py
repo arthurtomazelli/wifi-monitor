@@ -268,18 +268,8 @@ class HotspotMonitor:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _network_name(self, reading):
-        bssid = reading["bssid"]
-        if bssid in (self.config["hotspot"]["bssids"] or [self.hotspot_mac]):
-            return "hotspot"
-        if bssid in self.config["ap_names"]:
-            return self.config["ap_names"][bssid]
-        if reading["ssid"] == self.config["main"]["ssid"]:
-            return "main"
-        return reading["ssid"] or "?"
-
     def _devices(self):
-        """[(nome, mac, cliente, leitura)]: aparelhos do hotspot e quem envia leituras."""
+        """[(nome, mac, cliente, leitura)] só de quem está no hotspot agora."""
         readings = self.store.list()
         devices = []
         for client in self.clients:
@@ -291,21 +281,13 @@ class HotspotMonitor:
                 readings.remove(reading)
                 name = name or reading["name"]
             devices.append((name, client["mac"], client, reading))
-        devices += [(r["name"], None, None, r) for r in readings]
-        # Quem está no hotspot vem primeiro: são os ramos da linha dele.
-        return sorted(devices, key=lambda d: (d[2] is None, d[0].lower(), d[1] or ""))
+        return sorted(devices, key=lambda d: (d[0].lower(), d[1]))
 
     def _device_row(self, name, mac, client, reading):
         """Presença e bateria; o sinal em dBm fica só no painel completo."""
-        row = {"id": "device:" + (name.lower() or mac), "child": client is not None,
-               "label": name[:14].lower() or "dev " + mac[-5:]}
-        fresh = reading is not None and reading["age"] <= STALE_S
-        if not client and not fresh:
-            row["details"] = [{"text": f"no signal for {duration(reading['age'])}",
-                               "hot": True}]
-            return row
         # A tabela ARP pode guardar quem já saiu.
-        details = [{"text": "seen" if self.clients_from_arp else "connected"}]             if client else []
+        details = [{"text": "seen" if self.clients_from_arp else "connected"}]
+        fresh = reading is not None and reading["age"] <= STALE_S
         battery = reading if fresh and reading.get("battery") is not None             else self.store.battery(name) if name else None
         if battery:
             text = f"{battery['battery']:.0f}%"
@@ -316,8 +298,8 @@ class HotspotMonitor:
                 text += f" ({duration(battery['age'])})"
             low = battery["battery"] <= LOW_BATTERY and not battery.get("plugged")
             details.append({"text": text, "hot": low})
-        row["details"] = details or [{"text": self._network_name(reading)}]
-        return row
+        return {"id": "device:" + (name.lower() or mac), "child": True,
+                "label": name[:14].lower() or "dev " + mac[-5:], "details": details}
 
     def overlay_rows(self):
         """Linhas para o overlay da área de trabalho (formato em /estado)."""
