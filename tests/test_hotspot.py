@@ -148,6 +148,41 @@ class MonitorTests(unittest.TestCase):
         self.assertTrue(ui.format_screen(self.monitor.lines(1, 80), 80, 40))
 
 
+
+    def reading(self, **extra):
+        data = {"name": "note", "ssid": "Casa", "bssid": "b2:00:00:00:00:01", "dbm": -56}
+        self.monitor.store.add(server.validate_reading(dict(data, **extra)),
+                               "192.168.137.250")
+
+    def test_reading_joins_the_hotspot_client(self):
+        self.reading(name="DESKTOP-X", battery=15, plugged=False)
+        self.monitor.refresh_hotspot(0)
+        hotspot, device = self.monitor.overlay_rows()
+        self.assertEqual(hotspot["details"][1]["text"], "1 device")
+        self.assertEqual((device["id"], device["label"], device["value"]),
+                         ("device:desktop-x", "desktop-x", "-56"))
+        self.assertEqual(device["details"][-1], {"text": "15% bat", "hot": True})
+        json.dumps([hotspot, device])
+
+    def test_client_without_reading_is_listed(self):
+        self.monitor.refresh_hotspot(0)
+        device = self.monitor.overlay_rows()[1]
+        self.assertEqual(device["details"], [{"text": "connected"}])
+        self.assertNotIn("value", device)
+
+    def test_reading_from_outside_the_hotspot_gets_its_own_row(self):
+        self.monitor.store.add(server.validate_reading(
+            {"name": "other", "ssid": "Casa", "dbm": -60}), "192.168.1.20")
+        self.monitor.refresh_hotspot(0)
+        labels = [row["label"] for row in self.monitor.overlay_rows()]
+        self.assertEqual(labels, ["hotspot", "desktop-x", "other"])
+
+    def test_bad_battery_is_rejected(self):
+        for extra in ({"battery": 101}, {"plugged": "sim"}):
+            with self.assertRaises(ValueError):
+                self.reading(**extra)
+
+
 class VendorTests(unittest.TestCase):
     def test_lookup(self):
         with tempfile.TemporaryDirectory() as folder:

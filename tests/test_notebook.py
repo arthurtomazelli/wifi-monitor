@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from wifimon import config as configuration
-from wifimon import logs, model, notebook, ui
+from wifimon import background, logs, model, notebook, ui
 from wifimon.model import Bss, Link, WifiError, role_of
 from wifimon.sources import FallbackSource
 
@@ -247,6 +247,21 @@ class ConfigTests(unittest.TestCase):
                      '{"hotspot": {"bssids": ["x"]}}'):
             with self.subTest(text), self.assertRaises(configuration.ConfigError):
                 self.load(text)
+
+
+class BackgroundTests(unittest.TestCase):
+    def test_finds_only_this_app_while_monitoring(self):
+        app = Path("C:/x/app.py")
+        self.assertTrue(background.is_monitor(
+            ["pythonw.exe", "C:\\x\\app.py", "--modo", "hotspot"], app))
+        for cmdline in (None, [], ["python", "C:\\x\\app.py", "--parar"],
+                        ["python", "C:\\outro\\app.py", "--modo", "hotspot"]):
+            self.assertFalse(background.is_monitor(cmdline, app))
+
+    def test_second_instance_is_refused(self):
+        name = f"teste-{os.getpid()}"
+        self.assertIsNotNone(background.claim(name))
+        self.assertIsNone(background.claim(name))
 
 
 class ConsoleTests(unittest.TestCase):

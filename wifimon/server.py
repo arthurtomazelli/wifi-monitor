@@ -41,7 +41,11 @@ def validate_reading(data):
     bssid = text("bssid", 17)
     if bssid is not None and not MAC_RE.match(bssid.lower()):
         raise ValueError("campo inválido: bssid")
-    return {"name": text("name", 64, required=True), "ssid": text("ssid", 32),
+    plugged = data.get("plugged")
+    if plugged is not None and not isinstance(plugged, bool):
+        raise ValueError("campo inválido: plugged")
+    return {"battery": number("battery", 0, 100), "plugged": plugged,
+            "name": text("name", 64, required=True), "ssid": text("ssid", 32),
             "bssid": bssid.lower() if bssid else None,
             "dbm": number("dbm", -120, 0), "channel": number("channel", 1, 233),
             "time": text("time", 32)}
@@ -117,6 +121,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             page = render_page(self.server.summary())
             return self._reply(200, page.encode(), "text/html; charset=utf-8")
+        if self.path == "/estado":
+            data = json.dumps({"rows": self.server.rows()}).encode()
+            return self._reply(200, data, "application/json")
         if self.path == "/leituras":
             data = json.dumps(self.server.store.list()).encode()
             return self._reply(200, data, "application/json")
@@ -146,10 +153,11 @@ class ReadingServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False  # no Windows, reuso permitiria "roubar" a porta
 
-    def __init__(self, port, store, summary, host="0.0.0.0"):
+    def __init__(self, port, store, summary, host="0.0.0.0", rows=list):
         super().__init__((host, port), Handler)
         self.store = store
         self.summary = summary
+        self.rows = rows
 
     def verify_request(self, request, client_address):
         return is_local(client_address[0])

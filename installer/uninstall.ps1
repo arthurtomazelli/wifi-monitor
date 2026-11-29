@@ -36,6 +36,10 @@ try {
             } catch {}
         }
     }
+    $python = "$Folder\venv\Scripts\python.exe"
+    if ((Test-Path $python) -and (Test-Path "$Folder\wifimon\background.py")) {
+        & $python "$Folder\app.py" --parar | Out-Null
+    }
     Set-Location $env:TEMP
     Remove-Item $Folder -Recurse -Force
     Show-Message "$AppName removido." | Out-Null

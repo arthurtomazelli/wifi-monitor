@@ -50,6 +50,12 @@ O programa só conecta usando perfis que o Windows já tem.
 2. No notebook, conecte na rede uma vez pela barra de tarefas.
 3. Confira o nome do perfil com `netsh wlan show profiles`.
 
+## Sem janela
+
+No instalador, marque **Rodar escondido, sem janela**. Para encerrar: menu Iniciar >
+Monitor Wi-Fi > **Parar o monitor**. No PC do hotspot, **Ver painel** abre a página
+local. Erros vão para `logs/`.
+
 ## config.json
 
 | Chave | Padrão | Significado |

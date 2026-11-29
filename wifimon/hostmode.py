@@ -19,6 +19,8 @@ HOTSPOT_IP = "192.168.137.1"
 HOTSPOT_PREFIX = "192.168.137."
 OUTAGE_AFTER = 2          # falhas seguidas para registrar uma queda
 SPEED_TEST_SECONDS = 10
+STALE_S = 30              # leitura de notebook mais velha que isto: sumiu
+LOW_BATTERY = 20
 UPLOAD_BYTES = 5_000_000
 
 
@@ -265,6 +267,80 @@ class HotspotMonitor:
 
         threading.Thread(target=work, daemon=True).start()
 
+    def _network_name(self, reading):
+        bssid = reading["bssid"]
+        if bssid in (self.config["hotspot"]["bssids"] or [self.hotspot_mac]):
+            return "hotspot"
+        if bssid in self.config["ap_names"]:
+            return self.config["ap_names"][bssid]
+        if reading["ssid"] == self.config["main"]["ssid"]:
+            return "main"
+        return reading["ssid"] or "?"
+
+    def _devices(self):
+        """[(nome, mac, cliente, leitura)]: aparelhos do hotspot e quem envia leituras."""
+        readings = self.store.list()
+        devices = []
+        for client in self.clients:
+            name = (client["name"] or "").split(".")[0]
+            reading = next((r for r in readings
+                            if r["name"].lower() == name.lower()
+                            or r["address"] == client["ip"]), None)
+            if reading:
+                readings.remove(reading)
+                name = name or reading["name"]
+            devices.append((name, client["mac"], client, reading))
+        devices += [(r["name"], None, None, r) for r in readings]
+        return sorted(devices, key=lambda d: (d[0].lower(), d[1] or ""))
+
+    def _device_row(self, name, mac, client, reading):
+        row = {"id": "device:" + (name.lower() or mac),
+               "label": name[:14].lower() or "dev " + mac[-5:]}
+        if reading and reading["age"] <= STALE_S:
+            dbm = reading["dbm"]
+            details = [{"text": "dBm"}, {"text": self._network_name(reading)}]
+            battery = reading.get("battery")
+            if battery is not None:
+                low = battery <= LOW_BATTERY and not reading.get("plugged")
+                details.append({"text": f"{battery:.0f}% bat", "hot": low})
+            if dbm is not None:
+                row.update(value=f"{dbm:.0f}",
+                           hot=dbm <= self.config["limits"]["weak_dbm"],
+                           spark=min(1, max(0, (dbm + 90) / 60)), sparkMax=1)
+            row["details"] = details
+        elif client:
+            # A tabela ARP pode guardar quem já saiu.
+            row["details"] = [{"text": "seen" if self.clients_from_arp else "connected"}]
+        else:
+            row["details"] = [{"text": f"no signal for {duration(reading['age'])}",
+                               "hot": True}]
+        return row
+
+    def overlay_rows(self):
+        """Linhas para o overlay da área de trabalho (formato em /estado)."""
+        with self.lock:
+            count = len(self.clients)
+            rows = []
+            if self.on:
+                down, up = self.rates.get("hotspot") or (0, 0)
+                rows.append({
+                    "id": "hotspot", "label": "hotspot", "value": f"{down:.0f}",
+                    "details": [{"text": "Mbps"},
+                                {"text": f"{count} device{'' if count == 1 else 's'}"}],
+                    "spark": round(down + up, 2)})
+            elif self.on is not None:
+                rows.append({"id": "hotspot", "label": "hotspot", "value": "off",
+                             "hot": True})
+
+            seen = set()
+            for device in self._devices():
+                row = self._device_row(*device)
+                if row["id"] in seen:  # dois aparelhos com o mesmo nome
+                    row["id"] += " " + (device[1] or "?")
+                seen.add(row["id"])
+                rows.append(row)
+            return rows
+
     # --- tela -------------------------------------------------------------
 
     def lines(self, now, width):
@@ -404,7 +480,8 @@ class Session:
             port = config["server"]["port"]
             try:
                 self.server = ReadingServer(port, self.monitor.store,
-                                            lambda: self.monitor.snapshot).start()
+                                            lambda: self.monitor.snapshot,
+                                            rows=self.monitor.overlay_rows).start()
                 self.monitor.server_status = f"http://{HOTSPOT_IP}:{port}/ (rede local)"
             except OSError as error:
                 self.monitor.server_status = f"não abriu a porta {port}: {error}"
@@ -430,6 +507,22 @@ class Session:
         if self.server:
             self.server.stop()
         self.tether.close()
+
+
+def run_headless(config, log_dir):
+    """Sem painel: coleta e atende a página local até o processo ser encerrado."""
+    session = Session(config, log_dir)
+    monitor = session.monitor
+    try:
+        if config["server"]["enabled"] and session.server is None:
+            monitor.log.info("segundo plano não iniciou: %s", monitor.server_status)
+            return 1
+        while not session.stop_event.is_set():
+            monitor.lines(time.monotonic(), 100)  # atualiza a página local
+            session.stop_event.wait(4 if monitor.on_battery else 2)
+    finally:
+        session.close()
+    return 0
 
 
 def run(config, log_dir):

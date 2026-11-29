@@ -1,5 +1,6 @@
 """Modo notebook: lê o Wi-Fi, mostra o painel e (opcionalmente) troca de rede."""
 
+import contextlib
 import threading
 import time
 from datetime import datetime
@@ -18,13 +19,15 @@ ROLE_NAMES = {MAIN: "rede principal", HOTSPOT: "hotspot"}
 
 class NotebookMonitor:
     def __init__(self, config, source, log_dir, auto=False, dry_run=False,
-                 sender=None, battery=winsys.on_battery):
+                 sender=None, battery=winsys.on_battery,
+                 charge=winsys.battery_status):
         self.config = config
         self.source = source
         self.active = auto or dry_run
         self.dry_run = dry_run
         self.sender = sender
         self.battery = battery
+        self.charge = charge
         self.log = logs.get_logger(log_dir, "notebook")
         self.history = ui.History()
         self.decider = Decider(ROLE_NAMES, Limits(**config["limits"]),
@@ -75,7 +78,9 @@ class NotebookMonitor:
                 self._switch(now, self.result)
 
         if self.sender and connected:
+            percent, plugged = self.charge()
             self.sender.update({
+                "battery": percent, "plugged": plugged,
                 "name": self.config["device_name"], "ssid": link.ssid,
                 "bssid": link.bssid, "dbm": dbm, "channel": link.channel or None,
                 "time": datetime.now().isoformat(timespec="seconds")})
@@ -290,7 +295,17 @@ class Runner:
         self.wake.wait(max(0.0, min(max_wait, deadline - self.clock())))
 
 
-def run(config, log_dir, auto=False, dry_run=False, server=None):
+class NoScreen:
+    """Usado sem janela: o monitor decide, registra e envia, mas não desenha."""
+
+    def width(self):
+        return 80
+
+    def show(self, lines, now):
+        return None
+
+
+def run(config, log_dir, auto=False, dry_run=False, server=None, headless=False):
     source = FallbackSource()
     sender = None
     if server:
@@ -300,10 +315,10 @@ def run(config, log_dir, auto=False, dry_run=False, server=None):
         sender.start()
     monitor = NotebookMonitor(config, source, log_dir, auto, dry_run, sender)
     try:
-        with ui.Screen() as screen:
+        with contextlib.nullcontext(NoScreen()) if headless else ui.Screen() as screen:
             runner = Runner(monitor, screen)
             while True:
-                runner.step()
+                runner.step(10 if headless else 1.0)
     finally:
         if sender:
             sender.stop()

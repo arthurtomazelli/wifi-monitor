@@ -8,6 +8,7 @@ param(
     [string]$Destination = (Join-Path $env:LOCALAPPDATA 'Programs\MonitorWiFi'),
     [switch]$DesktopShortcut,
     [switch]$Startup,
+    [switch]$Hidden,                       # roda sem janela
     [switch]$Firewall,
     [switch]$NoRegister,                   # sem atalhos nem registro (para testes)
     [string]$Screenshot = '',              # só desenha a janela num PNG
@@ -61,10 +62,11 @@ function Invoke-Checked([string]$exe, [string[]]$arguments, [string]$failure) {
     }
 }
 
-function New-Shortcut([string]$path, [string]$target, [string]$folder) {
+function New-Shortcut([string]$path, [string]$target, [string]$folder, [string]$arguments = '') {
     $shell = New-Object -ComObject WScript.Shell
     $link = $shell.CreateShortcut($path)
     $link.TargetPath = $target
+    $link.Arguments = $arguments
     $link.WorkingDirectory = $folder
     $link.Save()
 }
@@ -104,6 +106,14 @@ function Install-App {
     $python = Find-Python
     if (-not $python) { throw 'PYTHON_MISSING' }
 
+    # Um monitor já aberto (talvez escondido) segura a porta e os arquivos.
+    $oldPython = "$Destination\venv\Scripts\python.exe"
+    $canStop = (Test-Path $oldPython) -and (Test-Path "$Destination\wifimon\background.py")
+    if ($canStop) {
+        & $script:Report 'Fechando o monitor aberto...'
+        Invoke-Checked $oldPython @("$Destination\app.py", '--parar') 'Não consegui fechar o monitor aberto.'
+    }
+
     & $script:Report 'Copiando os arquivos...'
     New-Item -ItemType Directory -Force $Destination, "$Destination\wifimon", "$Destination\installer" | Out-Null
     Set-Content "$Destination\.monitorwifi" 'instalado pelo Monitor Wi-Fi' -Encoding ASCII
@@ -132,25 +142,36 @@ function Install-App {
 
     $arguments = Get-LaunchArguments
     $launcher = "$Destination\Monitor.cmd"
-    Set-Content $launcher -Encoding ASCII -Value @(
-        '@echo off',
-        "title $AppName",
-        "`"%~dp0venv\Scripts\python.exe`" `"%~dp0app.py`" $arguments",
-        'if errorlevel 1 pause')
+    $pythonw = "$Destination\venv\Scripts\pythonw.exe"
+    $hiddenArguments = "`"$Destination\app.py`" $arguments --sem-tela"
+    $lines = if ($Hidden) {
+        @('@echo off', "start `"`" `"%~dp0venv\Scripts\pythonw.exe`" `"%~dp0app.py`" $arguments --sem-tela")
+    } else {
+        @('@echo off', "title $AppName", "`"%~dp0venv\Scripts\python.exe`" `"%~dp0app.py`" $arguments",
+          'if errorlevel 1 pause')
+    }
+    Set-Content $launcher -Encoding ASCII -Value $lines
 
     if (-not $NoRegister) {
         & $script:Report 'Criando os atalhos...'
         $menu = Join-Path ([Environment]::GetFolderPath('Programs')) $AppName
         New-Item -ItemType Directory -Force $menu | Out-Null
-        New-Shortcut "$menu\$AppName.lnk" $launcher $Destination
+        # Escondido, os atalhos chamam o pythonw direto para nem piscar um console.
+        $target, $targetArguments = if ($Hidden) { $pythonw, $hiddenArguments } else { $launcher, '' }
+        New-Shortcut "$menu\$AppName.lnk" $target $Destination $targetArguments
+        New-Shortcut "$menu\Parar o monitor.lnk" $pythonw $Destination "`"$Destination\app.py`" --parar"
+        $page = "$menu\Ver painel.url"
+        if ($Mode -eq 'hotspot') {
+            Set-Content $page -Encoding ASCII -Value '[InternetShortcut]', 'URL=http://127.0.0.1:8765/'
+        } elseif (Test-Path $page) { Remove-Item $page }
         New-Shortcut "$menu\Configurar.lnk" "$Destination\config.json" $Destination
         New-Shortcut "$menu\Desinstalar.lnk" "$Destination\Desinstalar.cmd" $Destination
 
         $desktop = Join-Path ([Environment]::GetFolderPath('Desktop')) "$AppName.lnk"
-        if ($DesktopShortcut) { New-Shortcut $desktop $launcher $Destination }
+        if ($DesktopShortcut) { New-Shortcut $desktop $target $Destination $targetArguments }
         elseif (Test-Path $desktop) { Remove-Item $desktop }
         $boot = Join-Path ([Environment]::GetFolderPath('Startup')) "$AppName.lnk"
-        if ($Startup) { New-Shortcut $boot $launcher $Destination }
+        if ($Startup) { New-Shortcut $boot $target $Destination $targetArguments }
         elseif (Test-Path $boot) { Remove-Item $boot }
 
         $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\MonitorWiFi'
@@ -217,7 +238,7 @@ function Add-Control($parent, $type, $text, $x, $y, $width, $height = 24) {
 try {
     $form = New-Object Windows.Forms.Form
     $form.Text = "Instalar $AppName"
-    $form.ClientSize = New-Object Drawing.Size(480, 470)
+    $form.ClientSize = New-Object Drawing.Size(480, 496)
     $form.Font = New-Object Drawing.Font('Segoe UI', 9)
     $form.FormBorderStyle = 'FixedDialog'
     $form.MaximizeBox = $false
@@ -246,9 +267,11 @@ try {
     $desktopBox.Checked = $true
     $startupBox = Add-Control $form CheckBox 'Abrir junto com o Windows' 24 348 440
 
-    $statusLabel = Add-Control $form Label '' 20 382 440 36
-    $install = Add-Control $form Button 'Instalar' 260 426 95 30
-    $close = Add-Control $form Button 'Fechar' 365 426 95 30
+    $hiddenBox = Add-Control $form CheckBox 'Rodar escondido, sem janela' 24 374 440
+
+    $statusLabel = Add-Control $form Label '' 20 408 440 36
+    $install = Add-Control $form Button 'Instalar' 260 452 95 30
+    $close = Add-Control $form Button 'Fechar' 365 452 95 30
     $form.AcceptButton = $install
     $form.CancelButton = $close
     $close.Add_Click({ $form.Close() })
@@ -270,6 +293,7 @@ try {
         $script:Server = $serverBox.Text.Trim()
         $script:DesktopShortcut = $desktopBox.Checked
         $script:Startup = $startupBox.Checked
+        $script:Hidden = $hiddenBox.Checked
         $script:Firewall = $firewallBox.Checked
         $install.Enabled = $false
         $close.Enabled = $false
@@ -288,7 +312,12 @@ try {
             if ($notes) { $message += "`n`n" + ($notes -join "`n") }
             $message += "`n`nAbrir agora?"
             $answer = Show-Box $message 'YesNo'
-            if ($answer -eq 'Yes') { Start-Process "$Destination\Monitor.cmd" -WorkingDirectory $Destination }
+            if ($answer -eq 'Yes') {
+                if ($script:Hidden) {
+                    Start-Process "$Destination\venv\Scripts\pythonw.exe" -WorkingDirectory $Destination `
+                        -ArgumentList "`"$Destination\app.py`" $(Get-LaunchArguments) --sem-tela"
+                } else { Start-Process "$Destination\Monitor.cmd" -WorkingDirectory $Destination }
+            }
             $form.Close()
         } catch {
             & $script:Report 'A instalação não terminou.'
@@ -319,6 +348,7 @@ try {
         $firewallBox.Checked = [bool]$Firewall
         $desktopBox.Checked = [bool]$DesktopShortcut
         $startupBox.Checked = [bool]$Startup
+        $hiddenBox.Checked = [bool]$Hidden
         $serverBox.Text = $Server
         $install.PerformClick()
         Write-Host "ESTADO: $($statusLabel.Text)"

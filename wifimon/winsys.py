@@ -22,6 +22,14 @@ def on_battery():
     return status.ac_line == 0
 
 
+def battery_status():
+    """(porcentagem, ligado na tomada), ou (None, None) sem bateria."""
+    battery = psutil.sensors_battery()
+    if battery is None:
+        return None, None
+    return round(battery.percent), battery.power_plugged
+
+
 def lower_priority():
     psutil.Process().nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
 
