@@ -292,11 +292,12 @@ class HotspotMonitor:
                 name = name or reading["name"]
             devices.append((name, client["mac"], client, reading))
         devices += [(r["name"], None, None, r) for r in readings]
-        return sorted(devices, key=lambda d: (d[0].lower(), d[1] or ""))
+        # Quem está no hotspot vem primeiro: são os ramos da linha dele.
+        return sorted(devices, key=lambda d: (d[2] is None, d[0].lower(), d[1] or ""))
 
     def _device_row(self, name, mac, client, reading):
         """Presença e bateria; o sinal em dBm fica só no painel completo."""
-        row = {"id": "device:" + (name.lower() or mac),
+        row = {"id": "device:" + (name.lower() or mac), "child": client is not None,
                "label": name[:14].lower() or "dev " + mac[-5:]}
         fresh = reading is not None and reading["age"] <= STALE_S
         if not client and not fresh:
@@ -308,6 +309,8 @@ class HotspotMonitor:
         battery = reading if fresh and reading.get("battery") is not None             else self.store.battery(name) if name else None
         if battery:
             text = f"{battery['battery']:.0f}%"
+            if battery.get("plugged"):
+                text += " ⚡"
             # Só o celular fica tempo sem enviar; mostra de quando é o número.
             if battery is not reading and battery["age"] >= 3600:
                 text += f" ({duration(battery['age'])})"

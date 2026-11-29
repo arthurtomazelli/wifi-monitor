@@ -78,8 +78,11 @@ class ReadingStore:
             return {}
 
     def _add_phone(self, reading):
+        plugged = reading.get("plugged")
+        if plugged is None:  # envios de nível não dizem; vale o último aviso
+            plugged = self._phones.get(reading["name"].lower(), {}).get("plugged")
         self._phones[reading["name"].lower()] = {
-            "battery": reading["battery"], "plugged": reading.get("plugged"),
+            "battery": reading["battery"], "plugged": plugged,
             "at": self.wall()}
         while len(self._phones) > MAX_PHONES:
             del self._phones[min(self._phones, key=lambda k: self._phones[k]["at"])]

@@ -95,6 +95,14 @@ class ServerTests(unittest.TestCase):
             now[0] += server.PHONE_EXPIRE_S
             self.assertIsNone(again.battery("iphone"))
 
+    def test_phone_keeps_the_last_charger_notice(self):
+        store = server.ReadingStore()
+        for extra, expected in (({"plugged": True}, True), ({}, True),
+                                ({"plugged": False}, False), ({}, False)):
+            store.add(server.validate_reading(
+                dict({"name": "iPhone", "battery": 50}, **extra)), "x")
+            self.assertEqual(store.battery("iphone")["plugged"], expected)
+
     def test_sender_survives_server_down(self):
         sender = server.Sender("127.0.0.1:1", lambda: 5)
         self.assertFalse(sender.send(GOOD))

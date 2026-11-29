@@ -178,6 +178,8 @@ class MonitorTests(unittest.TestCase):
         self.monitor.refresh_hotspot(0)
         labels = [row["label"] for row in self.monitor.overlay_rows()]
         self.assertEqual(labels, ["hotspot", "desktop-x", "other"])
+        self.assertEqual([row.get("child") for row in self.monitor.overlay_rows()],
+                         [None, True, False])
 
     def test_phone_battery_shows_on_its_client(self):
         self.monitor.store.add(server.validate_reading(
@@ -186,6 +188,12 @@ class MonitorTests(unittest.TestCase):
         device = self.monitor.overlay_rows()[1]
         self.assertEqual(device["details"], [{"text": "connected"},
                                              {"text": "15%", "hot": True}])
+
+    def test_charging_shows_a_bolt(self):
+        self.reading(name="DESKTOP-X", battery=15, plugged=True)
+        self.monitor.refresh_hotspot(0)
+        self.assertEqual(self.monitor.overlay_rows()[1]["details"][-1],
+                         {"text": "15% ⚡", "hot": False})
 
     def test_bad_battery_is_rejected(self):
         for extra in ({"battery": 101}, {"plugged": "sim"}):
