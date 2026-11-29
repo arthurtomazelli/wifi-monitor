@@ -21,6 +21,8 @@ OUTAGE_AFTER = 2          # falhas seguidas para registrar uma queda
 SPEED_TEST_SECONDS = 10
 STALE_S = 30              # leitura de notebook mais velha que isto: sumiu
 LOW_BATTERY = 20
+# Nomes de fábrica que vários aparelhos repetem: o id leva sempre o MAC.
+SHARED_NAMES = ("iphone", "ipad")
 UPLOAD_BYTES = 5_000_000
 
 
@@ -288,7 +290,7 @@ class HotspotMonitor:
         # A tabela ARP pode guardar quem já saiu.
         details = [{"text": "seen" if self.clients_from_arp else "connected"}]
         fresh = reading is not None and reading["age"] <= STALE_S
-        battery = reading if fresh and reading.get("battery") is not None             else self.store.battery(name) if name else None
+        battery = reading if fresh and reading.get("battery") is not None             else self.store.battery(client["ip"], mac)
         if battery:
             text = f"{battery['battery']:.0f}%"
             if battery.get("plugged"):
@@ -298,7 +300,10 @@ class HotspotMonitor:
                 text += f" ({duration(battery['age'])})"
             low = battery["battery"] <= LOW_BATTERY and not battery.get("plugged")
             details.append({"text": text, "hot": low})
-        return {"id": "device:" + (name.lower() or mac), "child": True,
+        key = name.lower() or mac
+        if key in SHARED_NAMES:  # o nome e o grupo no overlay seguem o aparelho
+            key += " " + mac
+        return {"id": "device:" + key, "child": True,
                 "label": name[:14].lower() or "dev " + mac[-5:], "details": details}
 
     def overlay_rows(self):

@@ -19,6 +19,7 @@ EXPIRE_S = 600
 KEY_HEADER = "X-Chave"
 MAX_PHONES = 20
 PHONE_EXPIRE_S = 24 * 3600
+BIND_S = 600  # depois disso o IP do envio pode já ser de outro aparelho
 MAC_RE = re.compile(r"^([0-9a-f]{2}:){5}[0-9a-f]{2}$")
 
 
@@ -72,34 +73,53 @@ class ReadingStore:
             return {}
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
-            return {name: {"battery": float(item["battery"]), "plugged": item["plugged"],
-                           "at": float(item["at"])} for name, item in data.items()}
+            return {ip: {"battery": float(item["battery"]), "plugged": item["plugged"],
+                         "at": float(item["at"]), "mac": item["mac"]}
+                    for ip, item in data.items()}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return {}
 
-    def _add_phone(self, reading):
+    def _add_phone(self, reading, address):
+        # Vários iPhones se chamam "iPhone": quem identifica é a origem do envio.
+        previous = self._phones.get(address, {})
         plugged = reading.get("plugged")
         if plugged is None:  # envios de nível não dizem; vale o último aviso
-            plugged = self._phones.get(reading["name"].lower(), {}).get("plugged")
-        self._phones[reading["name"].lower()] = {
-            "battery": reading["battery"], "plugged": plugged,
-            "at": self.wall()}
+            plugged = previous.get("plugged")
+        self._phones[address] = {"battery": reading["battery"], "plugged": plugged,
+                                 "at": self.wall(), "mac": previous.get("mac")}
         while len(self._phones) > MAX_PHONES:
             del self._phones[min(self._phones, key=lambda k: self._phones[k]["at"])]
-        if self.path:
-            try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps(self._phones), encoding="utf-8")
-            except OSError:
-                pass  # continua valendo até reiniciar
+        self._save()
 
-    def battery(self, name):
-        """Última bateria enviada por um aparelho sem sinal, com a idade."""
+    def _save(self):
+        if not self.path:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps(self._phones), encoding="utf-8")
+        except OSError:
+            pass  # continua valendo até reiniciar
+
+    def battery(self, ip, mac):
+        """Última bateria enviada por este aparelho, com a idade.
+
+        O envio só traz o IP; na primeira consulta ele é preso ao MAC.
+        """
         with self._lock:
-            item = self._phones.get(name.lower())
-            if not item:
+            now = self.wall()
+            item = self._phones.get(ip)
+            if item and item["mac"] != mac and now - item["at"] <= BIND_S:
+                for other in [k for k, v in self._phones.items() if v["mac"] == mac]:
+                    old = self._phones.pop(other)
+                    if item["plugged"] is None:
+                        item["plugged"] = old["plugged"]
+                item["mac"] = mac
+                self._save()
+            mine = [v for v in self._phones.values() if v["mac"] == mac]
+            if not mine:
                 return None
-            age = max(0, self.wall() - item["at"])
+            item = max(mine, key=lambda v: v["at"])
+            age = max(0, now - item["at"])
             return dict(item, age=age) if age <= PHONE_EXPIRE_S else None
 
     def add(self, reading, address):
@@ -107,7 +127,7 @@ class ReadingStore:
             # Só bateria (celular): vale até o próximo envio, não por minutos.
             if reading.get("battery") is not None and reading.get("dbm") is None \
                     and reading.get("ssid") is None:
-                self._add_phone(reading)
+                self._add_phone(reading, address)
                 return
             self._items[reading["name"]] = dict(reading, address=address,
                                                 received=self.clock())

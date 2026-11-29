@@ -182,11 +182,17 @@ class MonitorTests(unittest.TestCase):
 
     def test_phone_battery_shows_on_its_client(self):
         self.monitor.store.add(server.validate_reading(
-            {"name": "desktop-x", "battery": 15}), "x")
+            {"name": "iPhone", "battery": 15}), "192.168.137.250")
         self.monitor.refresh_hotspot(0)
         device = self.monitor.overlay_rows()[1]
         self.assertEqual(device["details"], [{"text": "connected"},
                                              {"text": "15%", "hot": True}])
+
+    def test_iphone_id_does_not_depend_on_who_else_is_connected(self):
+        self.tether.reply = REPLY.replace("DESKTOP-X", "iPhone")
+        self.monitor.refresh_hotspot(0)
+        self.assertEqual(self.monitor.overlay_rows()[1]["id"],
+                         "device:iphone dc:21:5c:00:00:01")
 
     def test_charging_shows_a_bolt(self):
         self.reading(name="DESKTOP-X", battery=15, plugged=True)

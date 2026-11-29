@@ -113,8 +113,10 @@ Eles só podem **enviar** leituras, e precisam do código mostrado no fim do pai
 código no instalador. Não há criptografia: use apenas em rede de confiança.
 
 **Bateria do celular:** um atalho que faça `POST http://IP-DO-PC:8765/leituras` com o
-cabeçalho `X-Chave` e o corpo JSON `{"name": "iPhone", "battery": 65}`. O `name` deve
-ser igual ao nome com que o aparelho aparece no hotspot. O valor vale por 24 h.
+cabeçalho `X-Chave` e o corpo JSON `{"name": "iPhone", "battery": 65}`. A bateria
+aparece no aparelho que fez o envio (pelo IP e depois pelo MAC), então o `name` pode
+se repetir. O valor vale por 24 h. No overlay, o id de linhas chamadas `iphone` ou
+`ipad` inclui o MAC; deixe o endereço Wi-Fi privado em modo fixo para não mudar.
 Para o raio de carregando, envie também `"plugged": true` ou `false` ao conectar e
 desconectar o carregador; envios sem esse campo mantêm o último aviso.
 

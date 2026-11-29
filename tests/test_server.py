@@ -81,27 +81,49 @@ class ServerTests(unittest.TestCase):
                 self.assertEqual(self.request(path)[0], 403, path)
             self.assertEqual(self.post(GOOD), 204)
 
+    def phone(self, store, ip="192.168.137.20", **extra):
+        data = dict({"name": "iPhone", "battery": 50}, **extra)
+        store.add(server.validate_reading(data), ip)
+
     def test_phone_battery_is_kept_across_restarts(self):
         now = [1000]
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "baterias.json"
             store = server.ReadingStore(path=path, wall=lambda: now[0])
-            store.add(server.validate_reading({"name": "iPhone", "battery": 65}), "x")
+            self.phone(store, battery=65)
             self.assertEqual(store.list(), [])
+            store.battery("192.168.137.20", "aa")
             now[0] += 7200
             again = server.ReadingStore(path=path, wall=lambda: now[0])
-            self.assertEqual((again.battery("iphone")["battery"],
-                              again.battery("IPHONE")["age"]), (65, 7200))
+            # Preso ao MAC: continua valendo mesmo com outro IP.
+            item = again.battery("192.168.137.99", "aa")
+            self.assertEqual((item["battery"], item["age"]), (65, 7200))
             now[0] += server.PHONE_EXPIRE_S
-            self.assertIsNone(again.battery("iphone"))
+            self.assertIsNone(again.battery("192.168.137.99", "aa"))
+
+    def test_phones_with_the_same_name_do_not_share_a_battery(self):
+        store = server.ReadingStore()
+        self.phone(store)
+        self.assertIsNone(store.battery("192.168.137.21", "bb"))
+        self.assertEqual(store.battery("192.168.137.20", "aa")["battery"], 50)
+
+    def test_old_unbound_send_is_not_given_to_whoever_has_the_ip(self):
+        now = [1000]
+        store = server.ReadingStore(wall=lambda: now[0])
+        self.phone(store)
+        now[0] += server.BIND_S + 1
+        self.assertIsNone(store.battery("192.168.137.20", "bb"))
 
     def test_phone_keeps_the_last_charger_notice(self):
         store = server.ReadingStore()
-        for extra, expected in (({"plugged": True}, True), ({}, True),
-                                ({"plugged": False}, False), ({}, False)):
-            store.add(server.validate_reading(
-                dict({"name": "iPhone", "battery": 50}, **extra)), "x")
-            self.assertEqual(store.battery("iphone")["plugged"], expected)
+        for ip, extra, expected in (
+                ("192.168.137.20", {"plugged": True}, True),
+                ("192.168.137.20", {}, True),
+                ("192.168.137.30", {}, True),  # mudou de IP, mesmo MAC
+                ("192.168.137.30", {"plugged": False}, False),
+                ("192.168.137.30", {}, False)):
+            self.phone(store, ip, **extra)
+            self.assertEqual(store.battery(ip, "aa")["plugged"], expected)
 
     def test_sender_survives_server_down(self):
         sender = server.Sender("127.0.0.1:1", lambda: 5)
