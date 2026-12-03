@@ -73,6 +73,10 @@ local. Erros vão para `logs/`.
 | `intervals.send_s` / `ping_s` / `hotspot_s` / `speed_s` | 5 / 5 / 5 / 2 | outros intervalos |
 | `server.enabled` / `port` | `true` / 8765 | página e recebimento no PC do hotspot |
 | `internet_host` | `1.1.1.1` | destino do ping |
+
+**Dados do seu PC (BSSID etc.) não vão para o git.** Crie um `config.local.json` ao lado do
+`config.json`; ele é lido por cima e está no `.gitignore`. Exemplo:
+`{"hotspot": {"bssids": ["aa:bb:cc:00:00:01"]}}`.
 | `speedtest.every_hours` | 0 (nunca) | teste periódico; gasta dados |
 
 **Mesmo SSID nas duas redes:** `hotspot.bssids` é obrigatório. É assim que o notebook

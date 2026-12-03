@@ -131,6 +131,12 @@ function Install-App {
         Copy-Item "$Source\config.json" $Destination
     }
 
+    if (Test-Path "$Destination\config.local.json") {
+        $notes += 'O config.local.json que já existia foi mantido.'
+    } elseif (Test-Path "$Source\config.local.json") {
+        Copy-Item "$Source\config.local.json" $Destination
+    }
+
     if ($Key) { Set-Content "$Destination\chave.txt" $Key -Encoding ASCII }
 
     & $script:Report 'Preparando o ambiente do Python...'

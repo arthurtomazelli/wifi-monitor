@@ -1,4 +1,4 @@
-"""config.json: padrões, mesclagem e validação."""
+"""config.json (+ config.local.json): padrões, mesclagem e validação."""
 
 import copy
 import json
@@ -42,14 +42,16 @@ def normalize_mac(text):
 
 
 def load(path):
+    """Lê config.json e, por cima, config.local.json (dados do PC, fora do git)."""
     config = copy.deepcopy(DEFAULTS)
     path = Path(path)
-    if path.exists():
-        try:
-            user = json.loads(path.read_text(encoding="utf-8-sig"))
-        except (OSError, ValueError) as error:
-            raise ConfigError(f"não consegui ler {path}: {error}") from None
-        _merge(config, user, "")
+    for file in (path, path.with_suffix(".local.json")):
+        if file.exists():
+            try:
+                user = json.loads(file.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError) as error:
+                raise ConfigError(f"não consegui ler {file}: {error}") from None
+            _merge(config, user, "")
     _validate(config)
     config["device_name"] = config["device_name"] or socket.gethostname()
     return config

@@ -4,3 +4,4 @@ logs/
 chave.txt
 venv/
 .venv/
+config.local.json
